@@ -24,7 +24,6 @@ pub enum Dialog {
     Notes { title: String, lines: Vec<String> },
     /// Saving to `path` would lock the updates that get their key from it.
     Dependents { uid: u32, path: PathBuf, needed: Vec<String> },
-    Help,
 }
 
 fn primary(text: &str) -> egui::Button<'_> {
@@ -185,22 +184,6 @@ impl App {
                         }
                     });
                 }
-                Dialog::Help => {
-                    title(ui, "Search and keyboard");
-                    egui::Grid::new("help").num_columns(2).spacing([18.0, 5.0]).show(ui, |ui| {
-                        for (k, v) in HELP {
-                            if k.is_empty() {
-                                ui.end_row();
-                                continue;
-                            }
-                            ui.label(RichText::new(*k).font(theme::mono(14.0)).color(theme::ACCENT));
-                            ui.label(*v);
-                            ui.end_row();
-                        }
-                    });
-                    ui.add_space(12.0);
-                    keep &= !ui.add(primary("Close")).clicked();
-                }
             }
         });
         if keep && !r.should_close() {
@@ -209,21 +192,3 @@ impl App {
         }
     }
 }
-
-const HELP: &[(&str, &str)] = &[
-    ("body", "part of the path or name"),
-    ("ext:tex,menu", "only these file types"),
-    ("name:  path:  arc:", "only in the name, folder or archive"),
-    ("size:>1m  size:<4k", "by size"),
-    ("is:crc", "made for the new body (CRC / GP003)"),
-    ("ver:>2100  ver:2001", "by format version (menu, model, mate)"),
-    ("-word", "leave these out"),
-    ("\"two words\"", "exactly this, with the space"),
-    ("", ""),
-    ("Ctrl+F", "search"),
-    ("Ctrl+A, Shift, Ctrl", "select all, a range, single files"),
-    ("Ctrl+E / Ctrl+I", "export / import"),
-    ("F2 / Del / Ctrl+Z", "rename / delete / undo"),
-    ("Ctrl+S / Ctrl+Alt+S", "save / save all"),
-    ("Ctrl+= / Ctrl+- / Ctrl+0", "larger / smaller / normal text"),
-];

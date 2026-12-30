@@ -2,6 +2,7 @@
 //! the sub-modules and report back by calling the actions here.
 
 mod dialogs;
+mod help;
 mod items;
 mod list;
 mod menu_edit;
@@ -11,6 +12,7 @@ mod preview;
 mod select;
 mod theme;
 mod tree;
+mod wave;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +55,10 @@ pub struct Settings {
     existing: u8,
     widths: [f32; 7],
     recent: Vec<PathBuf>,
+    /// The animated strip in the menu bar.
+    wave: bool,
+    /// The welcome card was shown once.
+    seen_intro: bool,
 }
 
 impl Default for Settings {
@@ -66,6 +72,8 @@ impl Default for Settings {
             existing: 0,
             widths: list::DEFAULT_WIDTHS,
             recent: vec![],
+            wave: true,
+            seen_intro: false,
         }
     }
 }
@@ -136,6 +144,12 @@ pub struct App {
     settings: Settings,
     start: Start,
     frames: u32,
+    /// The page of the Help window, while it is open.
+    help: Option<usize>,
+    help_fresh: bool,
+    /// The welcome card is up.
+    intro: bool,
+    wave: wave::Wave,
 
     open: Vec<Opened>,
     by_uid: HashMap<u32, usize>,
@@ -216,12 +230,18 @@ impl App {
             cc.egui_ctx.set_zoom_factor(settings.zoom.clamp(0.5, 4.0));
         }
         let (tx, rx) = channel();
+        // Only a real start shows the welcome card: not a check run, not a test without storage.
+        let intro = cc.storage.is_some() && !settings.seen_intro && start.screenshot.is_none();
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
             tx,
             rx,
             settings,
             frames: 0,
+            help: None,
+            help_fresh: false,
+            intro,
+            wave: wave::Wave::default(),
             open: vec![],
             by_uid: HashMap::new(),
             next_uid: Shared::new(AtomicU32::new(1)),
@@ -1342,10 +1362,13 @@ impl App {
     // --------------------------------------------------------------- input
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.intro {
             return;
         }
         let hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
+        if hit(Modifiers::NONE, Key::F1) {
+            self.show_help(help::topic_for(self.view));
+        }
         let ctrl = Modifiers::COMMAND;
         let shift = Modifiers::COMMAND | Modifiers::SHIFT;
         if hit(shift, Key::S) {
@@ -1587,7 +1610,9 @@ impl eframe::App for App {
                     View::Items | View::Presets => self.grid_pane(ui),
                 });
         }
+        self.help_window(&ctx);
         self.dialogs(&ctx);
+        self.intro(&ctx);
         self.closing(&ctx);
         self.update_title(&ctx);
         self.screenshot(&ctx);
@@ -1634,11 +1659,29 @@ impl App {
             ui.menu_button("File", |ui| self.file_menu(ui));
             ui.menu_button("Edit", |ui| self.edit_menu(ui));
             ui.menu_button("Options", |ui| self.options_menu(ui));
-            ui.menu_button("Help", |ui| {
-                if ui.button("Search and keyboard help").clicked() {
-                    self.dialog = Some(Dialog::Help);
+            let menu = ui.menu_button("Help", |ui| {
+                if ui.add(egui::Button::new("Help").shortcut_text("F1")).clicked() {
+                    self.show_help(help::topic_for(self.view));
+                }
+                if ui.button("Search").clicked() {
+                    self.show_help(help::SEARCH);
+                }
+                if ui.button("Keyboard").clicked() {
+                    self.show_help(help::TOPICS.iter().position(|t| t.title == "Keyboard").unwrap_or(0));
+                }
+                ui.separator();
+                if ui.button("Welcome card").clicked() {
+                    self.intro = true;
                 }
             });
+            // The rest of the row: the wave.
+            let y = menu.response.rect.y_range();
+            let left = menu.response.rect.right() + 16.0;
+            let right = ui.max_rect().right() - 4.0;
+            if right > left {
+                let rect = egui::Rect::from_x_y_ranges(left..=right, y.min + 3.0..=y.max - 3.0);
+                self.wave.show(ui, rect, self.settings.wave);
+            }
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -1940,6 +1983,8 @@ impl App {
         ui.radio_value(c, Compress::Never, "Never");
         ui.separator();
         ui.checkbox(&mut self.settings.backup, "Keep the previous version as .bak when saving");
+        ui.separator();
+        ui.checkbox(&mut self.settings.wave, "Show the animated RGB wave");
         ui.separator();
         ui.label(RichText::new("Text size").color(theme::DIM));
         ui.horizontal(|ui| {

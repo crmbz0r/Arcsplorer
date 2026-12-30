@@ -1,6 +1,10 @@
-# Builds arcsplorer.exe and publishes a release when a version tag is pushed:
-#   git tag v0.1.0 && git push origin v0.1.0
+# Builds arcsplorer.exe on the self-hosted Windows runner and publishes a release when a
+# version tag is pushed:
+#   git tag v0.2.0 && git push origin v0.2.0
 # The release text is the tag's section of CHANGELOG.md.
+#
+# The runner needs Rust (cargo with the MSVC toolchain) on the PATH it gives jobs.
+# Only PowerShell and git are used besides, so neither Git Bash nor 7-Zip is needed.
 name: Release
 
 on:
@@ -12,52 +16,47 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64]
     defaults:
       run:
-        shell: bash
+        shell: powershell
     steps:
       - uses: actions/checkout@v4
 
       - name: Check the tag matches Cargo.toml
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          if [ "$tag" != "$crate" ]; then
-            echo "::error::Tag v$tag but Cargo.toml says $crate"
-            exit 1
-          fi
+          $tag = $env:GITHUB_REF_NAME -replace '^v', ''
+          $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($tag -ne $crate) { Write-Output "::error::Tag v$tag but Cargo.toml says $crate"; exit 1 }
 
       - name: Take the release text from CHANGELOG.md
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          tr -d '\r' < CHANGELOG.md | awk -v v="$version" '
-            /^## \[/ { if (on) exit; on = index($0, "## [" v "]") == 1; next }
-            on { print }
-          ' > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error::CHANGELOG.md has no section ## [$version]"
-            exit 1
-          fi
-          cat notes.md
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          $on = $false
+          $notes = foreach ($l in Get-Content CHANGELOG.md -Encoding UTF8) {
+            if ($l.StartsWith('## [')) { if ($on) { break }; $on = $l.StartsWith("## [$version]"); continue }
+            if ($on) { $l }
+          }
+          $text = ($notes -join "`n").Trim()
+          if (-not $text) { Write-Output "::error::CHANGELOG.md has no section ## [$version]"; exit 1 }
+          [IO.File]::WriteAllText("$PWD\notes.md", $text + "`n", (New-Object Text.UTF8Encoding $false))
+          $text
 
       - name: Build
-        run: cargo build --release --locked
+        run: |
+          cargo --version
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Pack
         run: |
-          name="arcsplorer-${GITHUB_REF_NAME}-windows-x64.zip"
-          7z a "$name" ./target/release/arcsplorer.exe README.md CHANGELOG.md
-          echo "ASSET=$name" >> "$GITHUB_ENV"
+          $name = "arcsplorer-$env:GITHUB_REF_NAME-windows-x64.zip"
+          Compress-Archive -Force -DestinationPath $name -Path target\release\arcsplorer.exe, README.md, CHANGELOG.md
+          "ASSET=$name" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" "$ASSET" \
-            --title "Arcsplorer ${GITHUB_REF_NAME}" \
-            --notes-file notes.md
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Arcsplorer ${{ github.ref_name }}
+          body_path: notes.md
+          files: ${{ env.ASSET }}

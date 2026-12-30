@@ -16,6 +16,8 @@ COM3D2.5). One Windows program, written in Rust with egui.
 - Opens folders with loose files, such as the game's Mod folder, like archives.
 - Saves textures as PNG and puts new pictures into them.
 - Shows models in 3D, textures, pictures, scripts and the head of the game's binary files.
+- Help window (F1) with a page per tab, and a welcome card on the first start. The
+  animated RGB wave in the menu bar can be turned off under Options.
 
 ## Build and run
 

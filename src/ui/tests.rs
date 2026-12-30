@@ -654,3 +654,18 @@ fn chips_hide_archives() {
     assert!(h.state().hit_arcs.is_none());
     assert!(h.query_by_label("voice.arc").is_some());
 }
+
+#[test]
+fn help_opens_on_the_page_of_the_tab() {
+    let (_t, p) = sample("help");
+    let mut h = start(vec![p]);
+    settle(&mut h);
+    // No welcome card without stored settings, so tests and check runs are not blocked.
+    assert!(!h.state().intro);
+    press(&mut h, Modifiers::NONE, Key::F1);
+    assert_eq!(h.state().help, Some(super::help::topic_for(View::Files)));
+    assert!(h.query_all_by_label("Arc tab").count() >= 2, "topic and its page");
+    click(&mut h, Role::Button, "Search", Modifiers::NONE);
+    assert_eq!(h.state().help, Some(super::help::SEARCH));
+    h.get_by_label("The buttons in the search bar");
+}
