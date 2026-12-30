@@ -1,0 +1,10 @@
+# Build output
+/target
+
+# Editors and OS
+.vs/
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
