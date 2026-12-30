@@ -3,13 +3,6 @@
 Each release takes its text from its section here. A section starts with
 `## [version]`, the same version as in `Cargo.toml` and the tag (`v0.1.0`).
 
-## [Unreleased]
-
-- Help window (F1, Help menu): a page per tab, search, saving, keys and common problems.
-- A welcome card on the very first start, with "Scan the game folder" and "Show me around".
-- The animated RGB wave in the menu bar; it rests while the window is in the background and
-  can be turned off under Options.
-
 ## [0.1.0] - 2026-12-30
 
 The first release.
@@ -36,3 +29,7 @@ The first release.
 - Opens loose-file folders such as the Mod folder like archives, and packs them into an
   `.arc`.
 - Textures as PNG and back, models in 3D, previews of pictures, scripts and binary files.
+- Help window (F1, Help menu): a page per tab, search, saving, keys and common problems.
+- A welcome card on the very first start, with "Scan the game folder" and "Show me around".
+- The animated RGB wave in the menu bar; it rests while the window is in the background and
+  can be turned off under Options.
