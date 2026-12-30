@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, windows, X64]
     defaults:
       run:
         shell: powershell
