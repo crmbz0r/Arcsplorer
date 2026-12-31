@@ -1,6 +1,6 @@
 [package]
 name = "arcsplorer"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Fast browser and editor for KISS CM3D2 / COM3D2 .arc archives"
 

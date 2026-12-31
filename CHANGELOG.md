@@ -3,6 +3,19 @@
 Each release takes its text from its section here. A section starts with
 `## [version]`, the same version as in `Cargo.toml` and the tag (`v0.1.0`).
 
+## [0.1.1] - 2026-12-31
+
+The first build on the release page. It has everything listed under 0.1.0, in short:
+
+- Browse, search, export, import, rename and delete the files of `.arc` archives and Mod
+  folders; nothing on disk changes until you save.
+- Search inside scripts and text files (`text:`, the `TXT` button), with the places marked
+  in the preview.
+- Preset and Menu tabs with pictures and icons, and editors for presets and `.menu` files.
+- Help window (F1), a welcome card on the first start, and the animated RGB wave.
+
+Changed since 0.1.0: release builds run on our own Windows runner.
+
 ## [0.1.0] - 2026-12-30
 
 The first release.
