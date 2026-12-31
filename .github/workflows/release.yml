@@ -19,7 +19,9 @@ jobs:
     runs-on: [self-hosted, windows, X64]
     defaults:
       run:
-        shell: powershell
+        # The runner service runs as SYSTEM, whose script policy is "Restricted": the
+        # step scripts are allowed for this one call, the machine's policy stays as it is.
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
     steps:
       - uses: actions/checkout@v4
 
