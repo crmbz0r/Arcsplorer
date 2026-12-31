@@ -69,6 +69,7 @@ pub const TOPICS: &[Topic] = &[
                 "- Scan folder (Ctrl+Shift+O): every .arc below a folder, such as the game folder. Its Mod and Preset folders come along.",
                 "- Mod folder: a folder with loose files, shown like an archive.",
                 "- Or drop files and folders onto the window. File > Recent opens what you had before.",
+                "- Clear closes the archive chosen on the left. Hold it for 3 seconds (it fills up) to close all archives. Unsaved changes are asked about first.",
                 "Note: only the tables at the end of each archive are read when it opens, so even a whole game folder opens in a moment.",
             ]),
             ("The tree on the left", &[
@@ -87,6 +88,36 @@ pub const TOPICS: &[Topic] = &[
                 "- Models (.model) in 3D, with their textures from the open archives.",
                 "- Scripts and text (.ks, .txt, .csv ...): what you searched for inside the file is marked. ▲ / ▼ or F3 / Shift+F3 go from place to place.",
                 "- Other files show their first bytes.",
+            ]),
+            ("Sounds (.ogg, .opus)", &[
+                "- Select a sound and press Play. The first time it is decoded, which takes a moment for long music.",
+                "- Pause and Stop do what they say; click or drag in the bar to jump to a place.",
+                "- The volume slider holds for every sound and is kept for the next start; it begins at half.",
+                "- Choosing another file stops the sound.",
+            ]),
+            ("Physics, animations and render order (.psk, .phy, .col, .anm, .pmat)", &[
+                "Select such a file: the preview shows everything in it as a tree that folds open, with the name of each value.",
+                "- Numbers: drag them, or click and type. Text: click and type. Curves are lists of keys (time, value and the two tangents).",
+                "- Values that decide how the file is laid out (signature, version, types, modes) are shown but can't be changed, so the file can't break.",
+                "- Long lists show their first 500 entries; the rest stays as it is.",
+                "- A change goes into the archive once nothing is being typed or dragged (one step for Ctrl+Z); Save writes it. Untouched values keep their exact bytes.",
+            ]),
+            ("Materials (.mate)", &[
+                "Select a .mate file: the preview shows what the material is made of, and every part of it can be changed.",
+                "- At the top: material name, shader, shader file and name.",
+                "- Below, one card per property: textures (file name, path, offset, scale), colours (a colour field and four numbers, which may go above 1), vectors, numbers and keywords.",
+                "- Drag a number to change it, or click it and type. Find shows a texture in the file list.",
+                "- A change goes into the archive once nothing is being typed or dragged (one step for Ctrl+Z); Save writes it. What you don't touch stays exactly as it was, down to the last bit.",
+                "Note: a material that is damaged or of an unknown kind is shown as bytes, with a note.",
+            ]),
+            ("Editing scripts and text", &[
+                "1. Select a .ks, .txt, .csv or other text file and press \"Edit text\" above the preview.",
+                "2. Click into the text: the editor slides out over the file list. \"▶ Narrow\" folds it back, \"◀ Wide\" out again.",
+                "3. Type, or paste lines copied from another script. What you searched for stays marked.",
+                "4. Click outside the text or press Done: the change goes into the archive (one step for Ctrl+Z). Save (Ctrl+S) writes it to disk, also in the middle of typing.",
+                "- The file is written back in its own encoding (Shift-JIS, UTF-8 with or without BOM, UTF-16) and with its own line breaks; nothing else in it changes.",
+                "- \"Back to the file\" throws away what was typed since editing started.",
+                "Note: Shift-JIS can't hold every character (emoji, for example). Arcsplorer says which one and writes nothing until it is gone.",
             ]),
             ("Export and import", &[
                 "- Export (Ctrl+E) writes the selected files to a folder, with or without their folders; it can also turn textures into .png.",
@@ -159,7 +190,7 @@ pub const TOPICS: &[Topic] = &[
             ("The type chips", &[
                 "- One click shows only files of that type.",
                 "- A second click (shown filled, with ▾) also hides the archives on the left that have nothing the search finds.",
-                "- A third click turns the chip off again. Several chips can be on at once.",
+                "- A third click, or a right-click at any step, turns the chip off again. Several chips can be on at once.",
             ]),
         ],
     },
@@ -175,7 +206,7 @@ pub const TOPICS: &[Topic] = &[
                 "Note: close the game before saving. A running game keeps its archives locked.",
             ]),
             ("Packing new files", &[
-                "Options > Compress new files decides how new files are stored:",
+                "\"Compress new files\" in the Options window decides how new files are stored:",
                 "- Automatic packs scripts, menus and text and stores everything else (.ogg, .png ...) as it is. The game's own archives do the same.",
                 "- Always packs every file that gets smaller; Never packs nothing.",
             ]),
@@ -210,6 +241,27 @@ pub const TOPICS: &[Topic] = &[
             ]),
             ("In the text preview", &[
                 "F3 / Shift+F3 :: next / previous place that was searched for",
+            ]),
+        ],
+    },
+    Topic {
+        title: "Options",
+        summary: "The Options button in the menu bar opens a window with the look, saving and updates.",
+        sections: &[
+            ("Appearance", &[
+                "- Accent colour: click or drag in the rainbow strip, or use the slider. It colours buttons, selections and tabs. \"Icon blue\" puts the colour of the program's icon back.",
+                "- Show the animated RGB wave: turns the colourful strip in the menu bar on or off. It only moves while Arcsplorer is the active window.",
+                "- Text size: also Ctrl+= / Ctrl+- / Ctrl+0.",
+            ]),
+            ("Saving", &[
+                "- Compress new files: see the Saving page.",
+                "- Keep the previous version as .bak: a copy of every archive before it is saved over.",
+            ]),
+            ("Updates", &[
+                "- \"Check for a new version when Arcsplorer starts\" is on at first. It asks GitHub once per start and says nothing unless there is something new.",
+                "- \"Check now\" asks right away and also says when this is the newest version or GitHub can't be reached.",
+                "- When a new version is out, a button in the menu bar says so. \"Update now\" downloads it, puts it in place of this program and starts it; \"Release page\" opens the page with the changes.",
+                "Note: Update now needs everything saved first. The previous program is kept as arcsplorer.exe.old until the new one has started, then removed.",
             ]),
         ],
     },
@@ -268,7 +320,7 @@ fn parse(raw: &str) -> Line<'_> {
 fn line(ui: &mut Ui, raw: &str) {
     let marked = |ui: &mut Ui, marker: &str, text: &str| {
         ui.horizontal_top(|ui| {
-            ui.add_sized([22.0, 18.0], egui::Label::new(RichText::new(marker).color(theme::ACCENT).strong()));
+            ui.add_sized([22.0, 18.0], egui::Label::new(RichText::new(marker).color(theme::accent()).strong()));
             ui.add(egui::Label::new(text).wrap());
         });
     };
@@ -280,13 +332,13 @@ fn line(ui: &mut Ui, raw: &str) {
         Line::Step(n, t) => marked(ui, n, t),
         Line::Note(tag, t) => {
             egui::Frame::new()
-                .fill(theme::SELECT)
+                .fill(theme::select())
                 .corner_radius(6)
                 .inner_margin(egui::Margin::symmetric(10, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_top(|ui| {
-                        ui.label(RichText::new(tag).color(theme::ACCENT).strong());
+                        ui.label(RichText::new(tag).color(theme::accent()).strong());
                         // "Tip: the ..." reads as a sentence of its own in the box.
                         let mut c = t.chars();
                         let t: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
@@ -299,7 +351,7 @@ fn line(ui: &mut Ui, raw: &str) {
                 let left = egui::Layout::left_to_right(egui::Align::Min);
                 ui.allocate_ui_with_layout(egui::vec2(290.0, 18.0), left, |ui| {
                     ui.set_min_width(290.0);
-                    ui.label(RichText::new(k).font(theme::mono(14.0)).color(theme::ACCENT));
+                    ui.label(RichText::new(k).font(theme::mono(14.0)).color(theme::accent()));
                 });
                 ui.add(egui::Label::new(v).wrap());
             });
@@ -394,7 +446,7 @@ impl App {
             ui.label(RichText::new("F1 opens the help at any time.").size(SMALL).color(theme::DIM));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                let scan = egui::Button::new(RichText::new("Scan the game folder").color(theme::BG)).fill(theme::ACCENT);
+                let scan = egui::Button::new(RichText::new("Scan the game folder").color(theme::BG)).fill(theme::accent());
                 if ui.add(scan).clicked() {
                     done = true;
                     self.pick(Pick::Scan);

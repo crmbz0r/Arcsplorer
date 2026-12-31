@@ -6,7 +6,7 @@
 //! It only moves while the window has focus and is not minimized, at most 30 times a
 //! second; otherwise it stands still and dims. Turned off, it shows one still frame.
 
-use eframe::egui::{self, Color32, CornerRadius, Rect, Sense, Ui, ecolor::Hsva};
+use eframe::egui::{self, Color32, CornerRadius, Rect, Ui, epaint::RectShape};
 
 const BAR_WIDTH: f32 = 3.0;
 const BAR_GAP: f32 = 2.0;
@@ -38,7 +38,6 @@ impl Wave {
         if rect.width() < 20.0 || rect.height() < 4.0 {
             return;
         }
-        ui.allocate_rect(rect, Sense::hover());
         let (now, moving) = ui.ctx().input(|i| (i.time, on && i.focused && i.viewport().minimized != Some(true)));
         if moving {
             if let Some(last) = self.last {
@@ -59,6 +58,8 @@ fn paint(painter: &egui::Painter, rect: Rect, t: f64, opacity: f32) {
     let count = (((rect.width() + BAR_GAP) / pitch).floor() as usize).max(2);
     let x0 = rect.left() + ((rect.width() - (count as f32 * pitch - BAR_GAP)) / 2.0).max(0.0);
     let (mid, h) = (rect.center().y, rect.height());
+    // Kept small, so the phase stays exact after hours of running.
+    let shift = (t * WAVE_SPEED).rem_euclid(std::f64::consts::TAU) as f32;
     for i in 0..count {
         // Smoothstep: 0 at both ends, 1 after EDGE of the width.
         let along = i as f32 / (count - 1) as f32;
@@ -66,12 +67,16 @@ fn paint(painter: &egui::Painter, rect: Rect, t: f64, opacity: f32) {
         let env = e * e * (3.0 - 2.0 * e);
         let x = i as f32 * pitch;
         let hue = ((x * HUE_PER_PX) as f64 + t * HUE_SPEED).rem_euclid(360.0) as f32;
-        let phase = x * WAVE_PER_PX - (t * WAVE_SPEED) as f32;
+        let phase = x * WAVE_PER_PX - shift;
         let scale = (MIN_HEIGHT + (BASE + AMPLITUDE * phase.sin()) * env).clamp(MIN_HEIGHT, 1.0);
         let alpha = opacity * (0.25 + 0.75 * env);
-        let color: Color32 = Hsva::new(hue / 360.0, SATURATION, VALUE, alpha).into();
+        // HSV on sRGB values, like WPF; egui's own HSV types come out pale.
+        let color: Color32 = super::theme::hsv_alpha(hue, SATURATION, VALUE, alpha);
         let left = x0 + x;
         let bar = Rect::from_x_y_ranges(left..=left + BAR_WIDTH, mid - h * scale / 2.0..=mid + h * scale / 2.0);
-        painter.rect_filled(bar, CornerRadius::same(1), color);
+        // egui snaps rectangles to whole pixels by default; then the bars grow and shrink in
+        // steps and the wave looks pushed along instead of flowing. Unsnapped, the edges are
+        // drawn with sub-pixel smoothing, like the ScaleTransform in WPF.
+        painter.add(RectShape::filled(bar, CornerRadius::same(1), color).with_round_to_pixels(false));
     }
 }

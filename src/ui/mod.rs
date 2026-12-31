@@ -1,17 +1,24 @@
 //! The window: state, background work and actions. The panes draw themselves in
 //! the sub-modules and report back by calling the actions here.
 
+mod audio;
 mod dialogs;
+mod doc_edit;
 mod help;
 mod items;
 mod list;
+mod mate_edit;
 mod menu_edit;
 mod model_view;
+mod options;
 mod preset_edit;
 mod preview;
 mod select;
+mod text_edit;
 mod theme;
+mod titlebar;
 mod tree;
+mod update;
 mod wave;
 #[cfg(test)]
 mod tests;
@@ -59,6 +66,12 @@ pub struct Settings {
     wave: bool,
     /// The welcome card was shown once.
     seen_intro: bool,
+    /// Hue of the accent colour, in degrees.
+    hue: f32,
+    /// Look for a new version at the start.
+    auto_update: bool,
+    /// Loudness of sounds played in the preview, 0..1.
+    volume: f32,
 }
 
 impl Default for Settings {
@@ -74,6 +87,9 @@ impl Default for Settings {
             recent: vec![],
             wave: true,
             seen_intro: false,
+            hue: theme::DEFAULT_HUE,
+            auto_update: true,
+            volume: 0.5,
         }
     }
 }
@@ -95,6 +111,8 @@ enum Msg {
     LoadFailed(String),
     Saved { uid: u32, path: PathBuf, result: Result<Archive, ArcError> },
     JobDone(u64),
+    Update(Result<Option<update::Release>, String>),
+    Installed(Result<PathBuf, (String, update::Release)>),
 }
 
 /// What a file dialog was opened for.
@@ -150,6 +168,18 @@ pub struct App {
     /// The welcome card is up.
     intro: bool,
     wave: wave::Wave,
+    /// The preview's own width, to slide back to after editing wide.
+    preview_width: f32,
+    preview_slid: bool,
+    options_open: bool,
+    /// Playing a sound from the preview.
+    audio: audio::Audio,
+    /// The program's icon, for the title bar.
+    icon: Option<egui::TextureHandle>,
+    /// When the Clear button was pressed down, and whether holding it already closed all.
+    clear_hold: Option<f64>,
+    clear_fired: bool,
+    updates: options::Updates,
 
     open: Vec<Opened>,
     by_uid: HashMap<u32, usize>,
@@ -232,6 +262,10 @@ impl App {
         let (tx, rx) = channel();
         // Only a real start shows the welcome card: not a check run, not a test without storage.
         let intro = cc.storage.is_some() && !settings.seen_intro && start.screenshot.is_none();
+        theme::set_hue(&cc.egui_ctx, settings.hue);
+        // A real start (not a test or check run) may look for a new version.
+        let look = cc.storage.is_some() && settings.auto_update && start.screenshot.is_none();
+        update::clean_up();
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
             tx,
@@ -242,6 +276,14 @@ impl App {
             help_fresh: false,
             intro,
             wave: wave::Wave::default(),
+            preview_width: 380.0,
+            preview_slid: false,
+            options_open: false,
+            audio: audio::Audio::default(),
+            icon: None,
+            clear_hold: None,
+            clear_fired: false,
+            updates: options::Updates::default(),
             open: vec![],
             by_uid: HashMap::new(),
             next_uid: Shared::new(AtomicU32::new(1)),
@@ -298,6 +340,9 @@ impl App {
         }
         if app.start.presets {
             app.set_view(View::Presets);
+        }
+        if look {
+            app.check_updates(false);
         }
         app
     }
@@ -755,6 +800,10 @@ impl App {
         self.commit_edits();
         self.preview.edit = None;
         self.preview.preset = None;
+        self.preview.mate = None;
+        self.preview.doc = None;
+        self.preview.text = None;
+        self.preview.wide = false;
         let Some((what, before)) = self.undo.pop() else { return };
         let uid = before.uid;
         if self.saving == Some(uid) {
@@ -1356,6 +1405,8 @@ impl App {
             Msg::LoadFailed(e) => self.complain(format!("Import stopped: {e}")),
             Msg::Saved { uid, path, result } => self.saved(uid, path, result),
             Msg::JobDone(id) => self.jobs.retain(|j| j.id != id),
+            Msg::Update(r) => self.update_checked(r),
+            Msg::Installed(r) => self.update_installed(r),
         }
     }
 
@@ -1416,6 +1467,8 @@ impl App {
     }
 
     pub fn save_current(&mut self) {
+        // Ctrl+S while typing: what was typed counts, so the archive is changed first.
+        self.commit_edits();
         match self.current() {
             Some(u) if self.arc(u).is_some_and(|a| a.dirty) => self.save([u]),
             Some(_) => self.say("No changes to save"),
@@ -1558,6 +1611,12 @@ impl eframe::App for App {
                 _ => self.run_search(),
             }
         }
+        self.window_edges(&ctx);
+        egui::Panel::top("title bar")
+            .frame(egui::Frame::new().fill(theme::BG))
+            .exact_size(titlebar::HEIGHT)
+            .resizable(false)
+            .show(ui, |ui| self.title_bar(ui));
         let bar = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(10, 6));
         egui::Panel::top("top").frame(bar).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("status")
@@ -1598,11 +1657,29 @@ impl eframe::App for App {
                         View::Items | View::Presets => self.category_pane(ui),
                     }
                 });
-            egui::Panel::right("preview")
-                .frame(pane.inner_margin(12))
-                .default_size(380.0)
-                .size_range(240.0..=1000.0)
-                .show(ui, |ui| self.preview_pane(ui));
+            // While editing text the pane can spread over the file list, sliding out and back.
+            let wide = self.preview.wide && self.preview.text.is_some();
+            let t = ctx.animate_bool_with_time(egui::Id::unique("preview wide"), wide, 0.18);
+            let mut panel = egui::Panel::right("preview").frame(pane.inner_margin(12));
+            // One more exact frame after sliding back, so the pane keeps its own width
+            // even when the slide ends in one step.
+            let was = std::mem::replace(&mut self.preview_slid, t > 0.0);
+            let sliding = t > 0.0 || was;
+            if sliding {
+                let room = (ui.available_width() - 40.0).max(self.preview_width);
+                let w = self.preview_width + (room - self.preview_width) * t;
+                panel = panel.exact_size(w);
+            } else {
+                panel = panel.default_size(380.0).size_range(240.0..=1000.0);
+            }
+            if !sliding {
+                // The width it goes back to: the outer size egui keeps for the panel.
+                let id = ui.scope_id().with_salt(egui::IdSalt::new("preview"));
+                if let Some(state) = egui::PanelState::load(&ctx, id) {
+                    self.preview_width = state.size().x;
+                }
+            }
+            panel.show(ui, |ui| self.preview_pane(ui));
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(theme::BG))
                 .show(ui, |ui| match self.view {
@@ -1611,10 +1688,12 @@ impl eframe::App for App {
                 });
         }
         self.help_window(&ctx);
+        self.options_window(&ctx);
         self.dialogs(&ctx);
         self.intro(&ctx);
         self.closing(&ctx);
         self.update_title(&ctx);
+        self.window_border(&ctx);
         self.screenshot(&ctx);
     }
 
@@ -1645,7 +1724,7 @@ impl App {
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, text));
                 let color = if on || resp.hovered() { theme::TEXT } else { theme::DIM };
                 list::line(ui, r, text, theme::BASE, color, egui::Align2::CENTER_CENTER);
-                let under = egui::Stroke::new(if on { 2.0 } else { 1.0 }, if on { theme::ACCENT } else { theme::LINE });
+                let under = egui::Stroke::new(if on { 2.0 } else { 1.0 }, if on { theme::accent() } else { theme::LINE });
                 ui.painter().hline(r.x_range(), r.bottom() - 1.0, under);
                 if resp.on_hover_text(tip).clicked() {
                     self.set_view(view);
@@ -1654,36 +1733,45 @@ impl App {
         });
     }
 
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| self.file_menu(ui));
-            ui.menu_button("Edit", |ui| self.edit_menu(ui));
-            ui.menu_button("Options", |ui| self.options_menu(ui));
-            let menu = ui.menu_button("Help", |ui| {
-                if ui.add(egui::Button::new("Help").shortcut_text("F1")).clicked() {
-                    self.show_help(help::topic_for(self.view));
-                }
-                if ui.button("Search").clicked() {
-                    self.show_help(help::SEARCH);
-                }
-                if ui.button("Keyboard").clicked() {
-                    self.show_help(help::TOPICS.iter().position(|t| t.title == "Keyboard").unwrap_or(0));
-                }
-                ui.separator();
-                if ui.button("Welcome card").clicked() {
-                    self.intro = true;
-                }
-            });
-            // The rest of the row: the wave.
-            let y = menu.response.rect.y_range();
-            let left = menu.response.rect.right() + 16.0;
-            let right = ui.max_rect().right() - 4.0;
-            if right > left {
-                let rect = egui::Rect::from_x_y_ranges(left..=right, y.min + 3.0..=y.max - 3.0);
-                self.wave.show(ui, rect, self.settings.wave);
+    /// Click: close the archive chosen on the left. Held for three seconds: close all of them.
+    fn clear_button(&mut self, ui: &mut egui::Ui) {
+        const HOLD: f64 = 3.0;
+        let tip = "Click: close the archive chosen on the left\nHold for 3 seconds: close all archives";
+        let some = !self.open.is_empty();
+        let resp = ui.add_enabled(some, egui::Button::new("Clear")).on_hover_text(tip);
+        // Followed by hand: egui lets go of a button that is held still for a while.
+        let (now, pressed, down, released) =
+            ui.input(|i| (i.time, i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released()));
+        let over = some && resp.contains_pointer();
+        if pressed && over {
+            self.clear_hold = Some(now);
+            self.clear_fired = false;
+        }
+        let Some(start) = self.clear_hold else { return };
+        if down && over {
+            let part = ((now - start) / HOLD).min(1.0) as f32;
+            // The button fills up while it is held.
+            let r = resp.rect;
+            ui.painter().rect_filled(r.with_max_x(r.left() + r.width() * part), 5.0, theme::accent().gamma_multiply(0.45));
+            ui.ctx().request_repaint();
+            if part >= 1.0 && !self.clear_fired {
+                self.clear_fired = true;
+                self.close_archives(self.open.iter().map(|o| o.arc.uid).collect());
             }
-        });
-        ui.add_space(4.0);
+            return;
+        }
+        if released && over && !self.clear_fired {
+            match self.current() {
+                Some(u) => self.close_archives(vec![u]),
+                None => self.say("Choose an archive on the left first, or hold Clear to close all"),
+            }
+        }
+        // Let go, or moved off the button: nothing more happens.
+        self.clear_hold = None;
+        self.clear_fired = false;
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui.button("Open").on_hover_text("Open .arc files (Ctrl+O)").clicked() {
                 self.pick(Pick::Open);
@@ -1698,6 +1786,7 @@ impl App {
             if ui.add_enabled(dirty, egui::Button::new("Save")).on_hover_text("Ctrl+S").clicked() {
                 self.save_current();
             }
+            self.clear_button(ui);
             ui.separator();
             let some = !self.open.is_empty();
             if ui.add_enabled(some, egui::Button::new("Import")).on_hover_text("Add or replace files (Ctrl+I)").clicked() {
@@ -1761,17 +1850,21 @@ impl App {
                     .corner_radius(12)
                     .fill(match state {
                         0 => theme::RAISED,
-                        1 => theme::SELECT,
-                        _ => theme::ACCENT,
+                        1 => theme::select(),
+                        _ => theme::accent(),
                     })
-                    .stroke(egui::Stroke::new(1.0, if on { theme::ACCENT } else { theme::LINE }));
+                    .stroke(egui::Stroke::new(1.0, if on { theme::accent() } else { theme::LINE }));
                 let tip = match state {
                     0 => "Click: only these files in the list",
-                    1 => "Click again: also hide archives on the left without such files",
-                    _ => "Click again: off",
+                    1 => "Click again: also hide archives on the left without such files\nRight-click: off",
+                    _ => "Click again or right-click: off",
                 };
-                if ui.add(chip).on_hover_text(tip).clicked() {
+                let r = ui.add(chip).on_hover_text(tip);
+                if r.clicked() {
                     self.chips[i] = (state + 1) % 3;
+                    self.search_now();
+                } else if r.secondary_clicked() && state > 0 {
+                    self.chips[i] = 0;
                     self.search_now();
                 }
             }
@@ -1781,13 +1874,16 @@ impl App {
             let color = if self.crc { egui::Color32::WHITE } else { theme::TEXT };
             let chip = egui::Button::new(RichText::new("CRC / GP003").size(theme::SMALL).color(color))
                 .corner_radius(12)
-                .fill(if self.crc { theme::SELECT } else { theme::RAISED })
-                .stroke(egui::Stroke::new(1.0, if self.crc { theme::ACCENT } else { theme::LINE }));
+                .fill(if self.crc { theme::select() } else { theme::RAISED })
+                .stroke(egui::Stroke::new(1.0, if self.crc { theme::accent() } else { theme::LINE }));
             let tip = "Only files for the new body: marked crc_, crx_, gp03 or gp003, or saved in a newer format than 2100";
             // Presets themselves have no such mark.
-            if self.view != View::Presets && ui.add(chip).on_hover_text(tip).clicked() {
-                self.crc = !self.crc;
-                self.search_now();
+            if self.view != View::Presets {
+                let r = ui.add(chip).on_hover_text(tip);
+                if r.clicked() || r.secondary_clicked() && self.crc {
+                    self.crc = !self.crc;
+                    self.search_now();
+                }
             }
             if (files && self.chips.iter().any(|c| *c > 0) || self.view != View::Presets && self.crc) && ui.small_button("Clear filters").clicked() {
                 self.chips = [0; CHIPS.len()];
@@ -1852,13 +1948,13 @@ impl App {
             };
             let line = match (&bad, on) {
                 (Some(_), true) => theme::BAD,
-                (_, true) => theme::ACCENT,
+                (_, true) => theme::accent(),
                 _ => theme::LINE,
             };
             let text = RichText::new(label).size(theme::SMALL - 1.0).monospace();
             let b = egui::Button::new(text.color(if on { egui::Color32::WHITE } else { theme::DIM }))
                 .corner_radius(4)
-                .fill(if on { theme::SELECT } else { theme::RAISED })
+                .fill(if on { theme::select() } else { theme::RAISED })
                 .stroke(egui::Stroke::new(1.0, line));
             let tip = match &bad {
                 Some(p) if on => format!("{tip}\n\n{p}"),
@@ -1974,30 +2070,6 @@ impl App {
         }
     }
 
-    fn options_menu(&mut self, ui: &mut egui::Ui) {
-        ui.set_min_width(330.0);
-        ui.label(RichText::new("Compress new files (zlib)").color(theme::DIM));
-        let c = &mut self.settings.compress;
-        ui.radio_value(c, Compress::Auto, "Automatic: scripts, menus and text only");
-        ui.radio_value(c, Compress::Always, "Always, when it saves space");
-        ui.radio_value(c, Compress::Never, "Never");
-        ui.separator();
-        ui.checkbox(&mut self.settings.backup, "Keep the previous version as .bak when saving");
-        ui.separator();
-        ui.checkbox(&mut self.settings.wave, "Show the animated RGB wave");
-        ui.separator();
-        ui.label(RichText::new("Text size").color(theme::DIM));
-        ui.horizontal(|ui| {
-            let z = ui.ctx().zoom_factor();
-            for (text, new) in [("-", z - 0.1), ("Reset", 1.0), ("+", z + 0.1)] {
-                if ui.button(text).clicked() {
-                    ui.ctx().set_zoom_factor(new.clamp(0.5, 4.0));
-                }
-            }
-            ui.label(format!("{:.0} %", z * 100.0));
-        });
-    }
-
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
@@ -2010,7 +2082,7 @@ impl App {
                 };
                 ui.label(RichText::new(text).size(theme::SMALL));
                 let part = if total == 0 { 0.0 } else { done as f32 / total as f32 };
-                ui.add(egui::ProgressBar::new(part.min(1.0)).desired_width(120.0).desired_height(8.0).fill(theme::ACCENT));
+                ui.add(egui::ProgressBar::new(part.min(1.0)).desired_width(120.0).desired_height(8.0).fill(theme::accent()));
                 if ui.small_button("Cancel").clicked() {
                     j.cancel.store(true, Ordering::Relaxed);
                 }
@@ -2062,7 +2134,7 @@ impl App {
                 let w = 150.0;
                 ui.add_space((ui.available_width() - 3.0 * w - 16.0).max(0.0) / 2.0);
                 let size = egui::vec2(w, 38.0);
-                let main = egui::Button::new(RichText::new("Open archive").color(theme::BG)).fill(theme::ACCENT);
+                let main = egui::Button::new(RichText::new("Open archive").color(theme::BG)).fill(theme::accent());
                 if ui.add_sized(size, main).clicked() {
                     self.pick(Pick::Open);
                 }

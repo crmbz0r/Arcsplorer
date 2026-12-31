@@ -27,7 +27,7 @@ pub enum Dialog {
 }
 
 fn primary(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).color(theme::BG)).fill(theme::ACCENT)
+    egui::Button::new(RichText::new(text).color(theme::BG)).fill(theme::accent())
 }
 
 fn title(ui: &mut Ui, text: &str) {
@@ -112,7 +112,7 @@ impl App {
                     egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                         for u in unsaved.iter() {
                             if let Some(a) = self.arc(*u) {
-                                ui.label(RichText::new(&a.title).color(theme::ACCENT));
+                                ui.label(RichText::new(&a.title).color(theme::accent()));
                             }
                         }
                     });
@@ -145,7 +145,7 @@ impl App {
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                         for n in needed.iter() {
-                            ui.label(RichText::new(n).color(theme::ACCENT));
+                            ui.label(RichText::new(n).color(theme::accent()));
                         }
                     });
                     ui.add_space(12.0);

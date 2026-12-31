@@ -3,6 +3,30 @@
 Each release takes its text from its section here. A section starts with
 `## [version]`, the same version as in `Cargo.toml` and the tag (`v0.1.0`).
 
+## [0.2.0] - 2026-12-31
+
+- `.psk`, `.phy`, `.col`, `.anm` and `.pmat` files are shown and can be changed as a tree of
+  named values; values that decide the layout stay fixed.
+- Sounds (`.ogg`, `.opus`) play in the preview, with pause, stop, a bar to jump and a volume
+  slider that holds for all sounds (half at first).
+- A right-click turns a filter chip straight off.
+- `.mate` materials can be read and changed in the preview: shader, textures, colours (with a
+  colour field), numbers and keywords. Untouched values keep their exact bytes.
+- "Edit text" in the preview: change .ks scripts and other text files in place, written back
+  in their own encoding and line breaks. Clicking into the text slides the editor out over
+  the file list.
+- The RGB wave moves smoothly: its bars are no longer snapped to whole pixels.
+- Blue accent colour, matching the new icon; any other colour can be picked in Options.
+- An Options window in place of the Options menu: accent colour, RGB wave on or off, text
+  size, saving, updates.
+- Looks for a new version at the start (can be turned off), "Check now" by hand, and
+  "Update now" replaces the program in place and restarts it.
+- Its own title bar: menus, title and the RGB wave in one row with the window buttons, so the
+  window has a row more room. Drag it to move the window, double-click to maximize.
+- A Clear button: a click closes the chosen archive, holding it for 3 seconds closes all.
+- Releases are the bare `arcsplorer.exe` instead of a zip, with `README.md` as a download of
+  its own.
+
 ## [0.1.1] - 2026-12-31
 
 The first build on the release page. It has everything listed under 0.1.0, in short:

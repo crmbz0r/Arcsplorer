@@ -3,10 +3,12 @@
 
 pub mod arc;
 pub mod kces;
+pub mod mate;
 pub mod menu;
 pub mod model;
 pub mod preset;
 pub mod preview;
+pub mod schema;
 pub mod search;
 pub mod tex;
 pub mod transfer;

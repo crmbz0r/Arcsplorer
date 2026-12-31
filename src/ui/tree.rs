@@ -190,9 +190,9 @@ impl App {
         resp.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, here, &n.label));
         let p = ui.painter();
         if here {
-            p.rect_filled(r, 0.0, theme::SELECT);
+            p.rect_filled(r, 0.0, theme::select());
             if self.pane == Pane::Tree {
-                p.rect_filled(r.with_max_x(r.left() + 3.0), 0.0, theme::ACCENT);
+                p.rect_filled(r.with_max_x(r.left() + 3.0), 0.0, theme::accent());
             }
         } else if resp.hovered() {
             p.rect_filled(r, 0.0, theme::RAISED);
@@ -203,7 +203,7 @@ impl App {
             _ => false,
         };
         if dragging && drop {
-            p.rect_stroke(r.shrink(1.0), 3.0, Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+            p.rect_stroke(r.shrink(1.0), 3.0, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
         }
         let x = r.left() + 14.0 + n.depth as f32 * 14.0;
         let arrow = pos2(x, r.center().y);
@@ -219,7 +219,7 @@ impl App {
         }
         let label = if n.dirty { format!("{} *", n.label) } else { n.label.clone() };
         let color = match n {
-            _ if n.dirty => theme::ACCENT,
+            _ if n.dirty => theme::accent(),
             _ if n.warn => theme::WARN,
             _ => theme::TEXT,
         };

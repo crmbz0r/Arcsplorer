@@ -8,8 +8,11 @@ use eframe::egui::{self, Color32, RichText, Sense, TextureHandle, Ui, vec2};
 
 use super::{App, Pick};
 use super::list::line;
+use super::doc_edit::DocEdit;
+use super::mate_edit::MateEdit;
 use super::menu_edit::MenuEdit;
 use super::preset_edit::{Found, PresetEdit};
+use super::text_edit::TextEditor;
 use super::model_view::ModelView;
 use super::theme::{self, SMALL};
 use arcsplorer::arc::{Archive, BlockInfo, DATA_START, DEFAULT_VERSION};
@@ -43,6 +46,14 @@ pub struct PreviewState {
     actual_size: bool,
     pub edit: Option<MenuEdit>,
     pub preset: Option<PresetEdit>,
+    /// A material being shown and changed.
+    pub mate: Option<MateEdit>,
+    /// A .pmat, .psk, .phy, .col or .anm being shown and changed.
+    pub doc: Option<DocEdit>,
+    /// A text file being changed.
+    pub text: Option<TextEditor>,
+    /// The pane is spread over the file list, for editing.
+    pub wide: bool,
     menu_bytes: bool,
     /// Another file is shown for the first time: start at its top.
     fresh: bool,
@@ -152,6 +163,10 @@ impl PreviewState {
             actual_size: false,
             edit: None,
             preset: None,
+            mate: None,
+            doc: None,
+            text: None,
+            wide: false,
             menu_bytes: false,
             fresh: false,
             moving: false,
@@ -181,7 +196,7 @@ impl App {
         }
         ui.add_space(4.0);
         // Editors need the room more than the facts do.
-        let editing = self.preview.edit.is_some() || self.preview.preset.is_some();
+        let editing = self.preview.edit.is_some() || self.preview.preset.is_some() || self.preview.mate.is_some() || self.preview.doc.is_some() || self.preview.text.is_some();
         let half = if editing { 120.0 } else { ui.available_height() * 0.45 };
         egui::Panel::bottom(if editing { "facts while editing" } else { "facts" })
             .frame(egui::Frame::new().inner_margin(egui::Margin { top: 8, ..Default::default() }))
@@ -199,6 +214,10 @@ impl App {
             self.commit_edits();
             self.preview.edit = None;
             self.preview.preset = None;
+            self.preview.mate = None;
+            self.preview.doc = None;
+            self.preview.text = None;
+            self.preview.wide = false;
         }
         let p = &mut self.preview;
         if p.row != row || std::mem::take(&mut p.stale) {
@@ -250,6 +269,23 @@ impl App {
                         }
                         Content::Hex(head)
                     }
+                    Content::Mate(m, head) => {
+                        let bytes = m.to_bytes();
+                        match p.mate.as_mut().filter(|e| Some(e.row) == p.row) {
+                            // Our own change coming back: don't disturb the editing.
+                            Some(e) if e.saved == bytes || e.mate.to_bytes() == bytes => {}
+                            _ => p.mate = p.row.map(|r| MateEdit::new(r, *m)),
+                        }
+                        Content::Hex(head)
+                    }
+                    Content::Doc(d, bytes) => {
+                        match p.doc.as_mut().filter(|e| Some(e.row) == p.row) {
+                            // Our own change coming back: don't disturb the editing.
+                            Some(e) if e.saved == bytes => {}
+                            _ => p.doc = p.row.map(|r| DocEdit::new(r, *d, bytes.clone())),
+                        }
+                        Content::Hex(bytes[..bytes.len().min(preview::HEX_BYTES)].to_vec())
+                    }
                     Content::Preset(b, picture) => {
                         let found = std::mem::take(&mut a.found);
                         let head = b[..b.len().min(preview::HEX_BYTES)].to_vec();
@@ -275,7 +311,24 @@ impl App {
 
     fn content(&mut self, ui: &mut Ui) {
         let fresh = std::mem::take(&mut self.preview.fresh);
-        if self.preview.edit.is_some() || self.preview.preset.is_some() {
+        if let Some(e) = self.preview.text.as_mut().filter(|e| Some(e.row) == self.preview.row) {
+            let asked = e.show(ui, &self.marks, self.preview.wide);
+            if !asked.typing || asked.done {
+                self.commit_text();
+            }
+            if asked.toggle {
+                self.preview.wide = !self.preview.wide;
+            } else if asked.widen {
+                self.preview.wide = true;
+            }
+            if asked.done {
+                self.preview.text = None;
+                self.preview.wide = false;
+                self.preview.stale = true;
+            }
+            return;
+        }
+        if self.preview.edit.is_some() || self.preview.preset.is_some() || self.preview.mate.is_some() || self.preview.doc.is_some() {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for (bytes, text) in [(false, "Edit"), (true, "Bytes")] {
@@ -288,8 +341,13 @@ impl App {
                 let p = &mut self.preview;
                 let mut typing = p.edit.as_mut().is_some_and(|e| e.show(ui, fresh));
                 typing |= p.preset.as_mut().is_some_and(|e| e.show(ui, fresh));
-                if !typing {
+                let asked = p.mate.as_mut().map(|e| e.show(ui, fresh)).unwrap_or_default();
+                typing |= p.doc.as_mut().is_some_and(|e| e.show(ui, fresh));
+                if !typing && !asked.busy {
                     self.commit_edits();
+                }
+                if let Some(name) = asked.find {
+                    self.find_texture(&name);
                 }
                 return;
             }
@@ -307,6 +365,16 @@ impl App {
                     self.pick(Pick::ReplacePicture(r));
                 }
             });
+        }
+        let is_sound = |r: Row| {
+            self.arc(r.arc).is_some_and(|a| {
+                let e = a.files[r.file as usize].ext();
+                e.eq_ignore_ascii_case("ogg") || e.eq_ignore_ascii_case("opus")
+            })
+        };
+        match row.filter(|r| is_sound(*r)).and_then(|r| Some((r, self.arc(r.arc)?.clone()))) {
+            Some((r, a)) => self.audio.bar(ui, r, &a, &mut self.settings.volume),
+            None => self.audio.stop(),
         }
         let marks = self.marks.clone();
         let p = &mut self.preview;
@@ -327,7 +395,7 @@ impl App {
             return p.view.show(ui, full, m, p.model_id);
         }
         match &view.content {
-            Content::Model(..) | Content::Menu(..) | Content::Preset(..) => {}
+            Content::Model(..) | Content::Menu(..) | Content::Mate(..) | Content::Doc(..) | Content::Preset(..) => {}
             Content::Empty => {
                 line(ui, full, "Empty file", theme::BASE, theme::DIM, egui::Align2::CENTER_CENTER);
             }
@@ -356,7 +424,16 @@ impl App {
                     }
                 }
             }
-            Content::Text { text, cut } => text_area(ui, text, *cut, fresh, &marks),
+            Content::Text { text, cut } => {
+                let edit = ui
+                    .add(egui::Button::new(RichText::new("Edit text").size(SMALL)))
+                    .on_hover_text("Change this file here; Save writes it into the archive")
+                    .clicked();
+                text_area(ui, text, *cut, fresh, &marks);
+                if let Some(r) = row.filter(|_| edit) {
+                    self.edit_text(r);
+                }
+            }
             Content::Hex(data) => {
                 let height = 18.0;
                 let mono = theme::mono(13.0);
@@ -383,7 +460,7 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.set_height(height);
                             ui.spacing_mut().item_spacing.x = 10.0;
-                            for (s, c) in [(format!("{:04x}", i * across), theme::DIM), (hex, theme::TEXT), (text, theme::ACCENT)] {
+                            for (s, c) in [(format!("{:04x}", i * across), theme::DIM), (hex, theme::TEXT), (text, theme::accent())] {
                                 ui.add(egui::Label::new(RichText::new(s).font(mono.clone()).color(c)).extend());
                             }
                         });
@@ -530,7 +607,7 @@ pub fn area(fresh: bool) -> egui::ScrollArea {
 }
 
 /// Where `marks` (lowercase) are in `text`, in order and not overlapping.
-fn find_marks(text: &str, marks: &[String]) -> Vec<std::ops::Range<usize>> {
+pub(super) fn find_marks(text: &str, marks: &[String]) -> Vec<std::ops::Range<usize>> {
     let lower = text.to_lowercase();
     // Lowercase only works as a stand-in when it keeps every byte in place.
     let hay = if lower.len() == text.len() { lower.as_str() } else { text };
@@ -630,18 +707,7 @@ fn text_area(ui: &mut Ui, text: &str, cut: bool, fresh: bool, marks: &[String]) 
             .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 58, right: 10, top: 6, bottom: 6 }))
             .desired_width(f32::INFINITY)
             .show(ui);
-        let seen = ui.clip_rect();
-        for (i, row) in out.galley.rows.iter().enumerate() {
-            let y = out.galley_pos.y + row.min_y();
-            if y > seen.bottom() {
-                break;
-            }
-            if y + 30.0 > seen.top() {
-                let at = egui::pos2(out.galley_pos.x - 12.0, y);
-                let color = Color32::from_rgb(0x6b, 0x74, 0x83);
-                ui.painter().text(at, egui::Align2::RIGHT_TOP, i + 1, font.clone(), color);
-            }
-        }
+        line_numbers(ui, &out, &font);
         if jump {
             let chars = text[..spans[cur].start].chars().count();
             let r = out.galley.pos_from_cursor(egui::text::CCursor::new(chars));
@@ -651,4 +717,20 @@ fn text_area(ui: &mut Ui, text: &str, cut: bool, fresh: bool, marks: &[String]) 
             ui.label(RichText::new("The preview ends here - export the file to see the rest").color(theme::DIM));
         }
     });
+}
+
+/// Line numbers left of a text field's rows, only for the rows in sight.
+pub(super) fn line_numbers(ui: &Ui, out: &egui::text_edit::TextEditOutput, font: &egui::FontId) {
+    let seen = ui.clip_rect();
+    for (i, row) in out.galley.rows.iter().enumerate() {
+        let y = out.galley_pos.y + row.min_y();
+        if y > seen.bottom() {
+            break;
+        }
+        if y + 30.0 > seen.top() {
+            let at = egui::pos2(out.galley_pos.x - 12.0, y);
+            let color = Color32::from_rgb(0x6b, 0x74, 0x83);
+            ui.painter().text(at, egui::Align2::RIGHT_TOP, i + 1, font.clone(), color);
+        }
+    }
 }

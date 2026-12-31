@@ -16,8 +16,19 @@ COM3D2.5). One Windows program, written in Rust with egui.
 - Opens folders with loose files, such as the game's Mod folder, like archives.
 - Saves textures as PNG and puts new pictures into them.
 - Shows models in 3D, textures, pictures, scripts and the head of the game's binary files.
+- Shows and edits `.mate` materials in the preview: shader, textures, colours, numbers and
+  keywords; read and written back byte for byte (checked on 63,000 materials of COM3D2,
+  CM3D2 and mods).
+- Shows and edits `.psk`, `.phy`, `.col`, `.anm` and `.pmat` files as a tree of named
+  values (skirt and hair physics, colliders, animations, render order).
+- Plays `.ogg` (Vorbis) and `.opus` sounds in the preview.
+- Edits scripts and other text files right in the preview ("Edit text"); they are written
+  back in their own encoding (Shift-JIS, UTF-8, UTF-16) and with their own line breaks.
 - Help window (F1) with a page per tab, and a welcome card on the first start. The
-  animated RGB wave in the menu bar can be turned off under Options.
+  animated RGB wave in the menu bar can be turned off in the Options window, where the
+  accent colour is chosen too (blue at first, like the icon).
+- Looks for a new version on GitHub at the start (can be turned off) and updates itself in
+  place with "Update now".
 
 ## Build and run
 
@@ -82,7 +93,7 @@ Save writes `<name>.arc.tmp` next to the archive, reads it back to compare its f
 list, and then swaps it in with one rename. If anything goes wrong, or the archive was
 changed by another program since it was opened, the file on disk stays as it was.
 Untouched files are copied as they are, never packed again. "Keep the previous version
-as .bak" is in the Options menu and off by default.
+as .bak" is in the Options window and off by default.
 
 New files are packed with zlib by the rule under Options. *Automatic* packs scripts,
 menus and plain text (`.ks .menu .txt .csv .tsv .json .xml .ini .manifest .meta`) and
@@ -190,6 +201,17 @@ The commands `name`, `category` and `setumei` repeat the fields above; the edito
 both when they were the same. `icons` names the icon's texture. All 37,040 menus of the first
 test and all 56,833 of a large Mod folder read correctly, and the game's own ones are written back byte for byte. Some mods have
 left-overs behind the end; these are dropped when such a file is edited.
+
+### .mate
+
+`CM3D2_MATERIAL`, i32 version, name, then the material: name, shader name, shader file and
+properties until the string `end`. Each property is its type, its name and a value: `tex`
+(`tex2d` or `cube`: texture name, path, offset x y, scale x y; `texRT`: two strings; `null`),
+`col` and `vec` (four f32), `f` and `range` (one f32), `tex_offset` and `tex_scale` (two f32),
+`keyword` (i32 count, then keyword and a bool byte). Strings carry a 7-bit encoded length.
+Some mods leave bytes after `end`; they are kept. Read and written back byte for byte on all
+19,802 materials of COM3D2, 19,422 of CM3D2 and 23,807 of a Mod folder; one damaged mod file
+(a texture with no name or path) is shown as bytes. Layout after MeidoSerialization's mate.go.
 
 ### .preset
 

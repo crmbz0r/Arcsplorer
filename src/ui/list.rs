@@ -137,7 +137,7 @@ impl App {
                 ui.painter().rect_filled(r, 0.0, theme::RAISED);
             }
             let sorted = self.sort.filter(|s| s.0 == *col);
-            let color = if sorted.is_some() { theme::ACCENT } else { theme::DIM };
+            let color = if sorted.is_some() { theme::accent() } else { theme::DIM };
             let right = matches!(col, Column::Size | Column::Packed | Column::Ratio);
             let inner = r.shrink2(vec2(8.0, 0.0));
             let align = if right { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
@@ -149,7 +149,7 @@ impl App {
                 let d = if up { -3.0 } else { 3.0 };
                 ui.painter().add(egui::Shape::convex_polygon(
                     vec![c + vec2(-4.5, -d), c + vec2(4.5, -d), c + vec2(0.0, d)],
-                    theme::ACCENT,
+                    theme::accent(),
                     Stroke::NONE,
                 ));
             }
@@ -172,7 +172,7 @@ impl App {
             ui.painter().vline(
                 x,
                 head.shrink(7.0).y_range(),
-                Stroke::new(1.0, if hot { theme::ACCENT } else { theme::LINE }),
+                Stroke::new(1.0, if hot { theme::accent() } else { theme::LINE }),
             );
             if hot {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
@@ -236,7 +236,7 @@ impl App {
             ui.painter().rect_stroke(
                 area.shrink(1.0),
                 4.0,
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
                 egui::StrokeKind::Inside,
             );
         }
@@ -251,12 +251,12 @@ impl App {
         resp.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &*f.name));
         let p = ui.painter();
         if selected {
-            p.rect_filled(r, 0.0, theme::SELECT);
+            p.rect_filled(r, 0.0, theme::select());
         } else if resp.hovered() {
             p.rect_filled(r, 0.0, theme::RAISED);
         }
         if self.sel.cursor == Some(row) && self.pane == Pane::List {
-            p.rect_filled(r.with_max_x(r.left() + 3.0), 0.0, theme::ACCENT);
+            p.rect_filled(r.with_max_x(r.left() + 3.0), 0.0, theme::accent());
         }
         let cell = |i: usize| {
             Rect::from_x_y_ranges(cols[i].0 + 8.0..=cols[i].1 - 8.0, r.y_range())
@@ -265,7 +265,7 @@ impl App {
         let mut name = cell(0);
         if f.is_new() {
             // Added or replaced since the last save.
-            p.circle_filled(pos2(name.left() + 2.0, r.center().y), 3.0, theme::ACCENT);
+            p.circle_filled(pos2(name.left() + 2.0, r.center().y), 3.0, theme::accent());
             name.min.x += 12.0;
         }
         line(ui, name, &f.name, theme::BASE, theme::TEXT, left);

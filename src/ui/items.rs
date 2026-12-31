@@ -218,7 +218,7 @@ impl App {
                 let here = self.category == *raw;
                 resp.widget_info(|| WidgetInfo::selected(Role::ListItem, true, here, name));
                 if here || resp.hovered() {
-                    ui.painter().rect_filled(r, 0.0, if here { theme::SELECT } else { theme::RAISED });
+                    ui.painter().rect_filled(r, 0.0, if here { theme::select() } else { theme::RAISED });
                 }
                 let text = Rect::from_x_y_ranges(r.left() + 14.0..=r.right() - 64.0, r.y_range());
                 line(ui, text, name, theme::BASE, theme::TEXT, Align2::LEFT_CENTER);
@@ -334,7 +334,7 @@ impl App {
         let selected = self.sel.has(row);
         resp.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, name));
         let fill = if selected {
-            theme::SELECT
+            theme::select()
         } else if resp.hovered() {
             theme::HOVER
         } else {
@@ -342,7 +342,7 @@ impl App {
         };
         ui.painter().rect_filled(r, 6.0, fill);
         if self.sel.cursor == Some(row) {
-            ui.painter().rect_stroke(r, 6.0, Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(r, 6.0, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
         }
         let place = Rect::from_center_size(pos2(r.center().x, r.top() + 5.0 + edge / 2.0), vec2(edge, edge));
         if let Some(i) = icon {
@@ -371,7 +371,7 @@ impl App {
         let text = pos2(r.center().x, place.bottom() + 4.0);
         ui.painter().with_clip_rect(r.intersect(ui.clip_rect())).galley(text, g, theme::TEXT);
         if f.is_new() {
-            ui.painter().circle_filled(r.right_top() + vec2(-9.0, 9.0), 3.5, theme::ACCENT);
+            ui.painter().circle_filled(r.right_top() + vec2(-9.0, 9.0), 3.5, theme::accent());
         }
 
         let resp = resp.on_hover_text(format!("{name}\n{}\n{}", f.name, a.title));

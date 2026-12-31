@@ -135,7 +135,7 @@ impl PresetEdit {
             ui.horizontal(|ui| {
                 let official = worn().count() - missing - mods;
                 for (n, text, color) in
-                    [(official, "official", theme::TEXT), (mods, "mod", theme::ACCENT), (missing, "not found", theme::WARN)]
+                    [(official, "official", theme::TEXT), (mods, "mod", theme::accent()), (missing, "not found", theme::WARN)]
                 {
                     ui.label(RichText::new(format!("{n} {text}")).size(SMALL).color(color));
                 }
@@ -154,7 +154,7 @@ impl PresetEdit {
                 let place = self.found.as_ref().map(|f| f.get(&p.file.to_lowercase()));
                 let color = match place {
                     Some(None) if !p.file.is_empty() && !new => theme::WARN,
-                    Some(Some((_, true))) => theme::ACCENT,
+                    Some(Some((_, true))) => theme::accent(),
                     _ => theme::TEXT,
                 };
                 let edit = TextEdit::singleline(&mut self.files[i]).font(theme::font(SMALL)).text_color(color);
@@ -166,7 +166,7 @@ impl PresetEdit {
                 let (text, color) = match place.flatten() {
                     _ if p.file.is_empty() || self.found.is_none() => (String::new(), theme::DIM),
                     Some((place, false)) => (place.clone(), theme::DIM),
-                    Some((place, true)) => (place.clone(), theme::ACCENT),
+                    Some((place, true)) => (place.clone(), theme::accent()),
                     None if new => (String::new(), theme::DIM),
                     None => ("not found".into(), theme::WARN),
                 };
@@ -279,5 +279,8 @@ impl App {
     pub(super) fn commit_edits(&mut self) {
         self.commit_menu();
         self.commit_preset();
+        self.commit_mate();
+        self.commit_doc();
+        self.commit_text();
     }
 }

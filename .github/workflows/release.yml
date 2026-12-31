@@ -4,7 +4,7 @@
 # The release text is the tag's section of CHANGELOG.md.
 #
 # The runner needs Rust (cargo with the MSVC toolchain) on the PATH it gives jobs.
-# Only PowerShell and git are used besides, so neither Git Bash nor 7-Zip is needed.
+# Only PowerShell and git are used besides, so Git Bash is not needed.
 name: Release
 
 on:
@@ -50,15 +50,13 @@ jobs:
           cargo build --release --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Pack
-        run: |
-          $name = "arcsplorer-$env:GITHUB_REF_NAME-windows-x64.zip"
-          Compress-Archive -Force -DestinationPath $name -Path target\release\arcsplorer.exe, README.md, CHANGELOG.md
-          "ASSET=$name" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-
       - name: Publish the release
         uses: softprops/action-gh-release@v3
         with:
           name: Arcsplorer ${{ github.ref_name }}
           body_path: notes.md
-          files: ${{ env.ASSET }}
+          # The program, which "Update now" also looks for by this name, and the README for
+          # anyone who wants it next to the program.
+          files: |
+            target/release/arcsplorer.exe
+            README.md

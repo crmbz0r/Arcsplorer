@@ -669,3 +669,242 @@ fn help_opens_on_the_page_of_the_tab() {
     assert_eq!(h.state().help, Some(super::help::SEARCH));
     h.get_by_label("The buttons in the search bar");
 }
+
+fn readme(a: &App) -> Vec<u8> {
+    let arc = &a.open[0].arc;
+    arc.read_file(arc.child_file(0, "readme.txt").unwrap(), u64::MAX).unwrap().1
+}
+
+#[test]
+fn editing_a_text_file_in_the_preview() {
+    let (_t, p) = sample("textedit");
+    let mut h = start(vec![p.clone()]);
+    until(&mut h, "rows", |a| a.rows.len() == 6);
+    row(&mut h, "readme.txt", Modifiers::NONE);
+    h.get_by_role_and_label(Role::Button, "Edit text");
+    settle(&mut h);
+    let narrow = h.state().preview_width;
+    click(&mut h, Role::Button, "Edit text", Modifiers::NONE);
+    assert!(h.state().preview.text.is_some());
+    h.run_steps(2);
+    // Clicking into the text spreads the editor over the list; the button folds it back.
+    let field = h.get_all_by_role(Role::MultilineTextInput).find(|n| n.value().is_some_and(|v| v.contains("readme")));
+    field.unwrap().click();
+    h.run_steps(30);
+    assert!(h.state().preview.wide);
+    click(&mut h, Role::Button, "▶ Narrow", Modifiers::NONE);
+    h.run_steps(30);
+    assert!(!h.state().preview.wide);
+    assert!((h.state().preview_width - narrow).abs() < 1.0, "{} -> {}", narrow, h.state().preview_width);
+    h.get_all_by_role(Role::MultilineTextInput).find(|n| n.value().is_some_and(|v| v.contains("readme"))).unwrap().click();
+    h.run_steps(2);
+    // The field has the focus: go to the end and add a line.
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    h.event(eframe::egui::Event::Text("\n@motion".into()));
+    h.run_steps(2);
+    assert_eq!(readme(h.state()), b"readme.txt", "nothing is written while typing");
+    click(&mut h, Role::Button, "Done", Modifiers::NONE);
+    settle(&mut h);
+    assert!(h.state().preview.text.is_none());
+    assert_eq!(readme(h.state()), b"readme.txt\n@motion");
+    assert!(h.state().title.contains("test.arc*"), "{}", h.state().title);
+
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    settle(&mut h);
+    assert_eq!(readme(h.state()), b"readme.txt");
+
+    // Ctrl+S in the middle of typing saves what was typed.
+    click(&mut h, Role::Button, "Edit text", Modifiers::NONE);
+    h.run_steps(2);
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    h.event(eframe::egui::Event::Text("!".into()));
+    h.run_steps(2);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    settle(&mut h);
+    let a = Archive::open(&p, 1).unwrap();
+    assert_eq!(a.read_file(a.child_file(0, "readme.txt").unwrap(), 99).unwrap().1, b"readme.txt!");
+}
+
+#[test]
+fn options_window() {
+    let mut h = start(vec![]);
+    assert_eq!(h.state().settings.hue, super::theme::DEFAULT_HUE, "blue like the icon at first");
+    assert!(h.state().settings.auto_update);
+    click(&mut h, Role::Button, "Options", Modifiers::NONE);
+    assert!(h.state().options_open);
+    h.get_by_label("Updates");
+    click(&mut h, Role::CheckBox, "Show the animated RGB wave in the menu bar", Modifiers::NONE);
+    assert!(!h.state().settings.wave);
+    // No check runs in a test, so nothing is asked of GitHub here.
+    assert!(matches!(h.state().updates, super::options::Updates::Idle));
+}
+
+#[test]
+fn clear_closes_one_or_all() {
+    let (_a, p1) = sample("clear1");
+    let (_b, p2) = sample("clear2");
+    let mut h = start(vec![p1, p2]);
+    until(&mut h, "both open", |a| a.open.len() == 2);
+    // A click closes the archive chosen on the left.
+    let uid = h.state().open[0].arc.uid;
+    h.state_mut().set_scope(Scope::Archive(uid));
+    h.run_steps(2);
+    // A real click, with the pointer: press and let go on the button.
+    let at = h.get_by_role_and_label(Role::Button, "Clear").rect().center();
+    h.get_by_role_and_label(Role::Button, "Clear").hover();
+    h.step();
+    for pressed in [true, false] {
+        h.event(eframe::egui::Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    settle(&mut h);
+    assert_eq!(h.state().open.len(), 1);
+    // Held for three seconds, it closes everything.
+    let at = h.get_by_role_and_label(Role::Button, "Clear").rect().center();
+    h.get_by_role_and_label(Role::Button, "Clear").hover();
+    h.step();
+    h.event(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    let end = Instant::now() + Duration::from_secs(5);
+    while !h.state().open.is_empty() && Instant::now() < end {
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.event(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+    assert!(h.state().open.is_empty());
+}
+
+fn material() -> arcsplorer::mate::Mate {
+    use arcsplorer::mate::{Mate, Prop, Value};
+    Mate {
+        version: 1000,
+        name: "body".into(),
+        material: "body".into(),
+        shader: "CM3D2/Toony_Lighted".into(),
+        shader_file: "toony_lighted".into(),
+        props: vec![
+            Prop { name: "_MainTex".into(), value: Value::Tex { cube: false, file: "body_skin".into(), path: "a/body_skin.png".into(), offset: [0.0; 2], scale: [1.0; 2] } },
+            Prop { name: "_Color".into(), value: Value::Col([1.0, 0.5, 0.25, 1.0]) },
+            Prop { name: "_Shininess".into(), value: Value::F(0.25) },
+        ],
+        rest: vec![],
+    }
+}
+
+#[test]
+fn editing_a_material() {
+    let dir = std::env::temp_dir().join(format!("arcsplorer-ui-{}-mate", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _t = Temp(dir.clone());
+    let mut a = Archive::new_empty(1, "mat.arc");
+    let d = a.ensure_dir(0, "material").unwrap();
+    a.put_file(d, "body.mate", encode_block(&material().to_bytes(), false).unwrap().into()).unwrap();
+    a.put_file(d, "body_skin.tex", encode_block(b"tex", false).unwrap().into()).unwrap();
+    let p = dir.join("mat.arc");
+    a.save(&p, false, &AtomicBool::new(false), &AtomicU64::new(0)).unwrap();
+
+    let mut h = start(vec![p]);
+    until(&mut h, "rows", |a| a.rows.len() == 2);
+    row(&mut h, "body.mate", Modifiers::NONE);
+    until(&mut h, "editor", |a| a.preview.mate.is_some());
+    // The shader field: a new shader goes into the archive once the field is left.
+    let shader = h.get_all_by_role(Role::TextInput).find(|n| n.value().as_deref() == Some("CM3D2/Toony_Lighted"));
+    shader.unwrap().click();
+    h.run_steps(2);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(eframe::egui::Event::Text("CM3D2/Toony_Lighted_Trans".into()));
+    h.run_steps(2);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    settle(&mut h);
+    let read = |a: &App| {
+        let arc = &a.open[0].arc;
+        let f = arc.child_file(arc.find_dir("material").unwrap(), "body.mate").unwrap();
+        arcsplorer::mate::parse_mate(&arc.read_file(f, u64::MAX).unwrap().1).unwrap()
+    };
+    let changed = read(h.state());
+    assert_eq!(changed.shader, "CM3D2/Toony_Lighted_Trans");
+    assert_eq!(changed.props, material().props, "the rest stays as it was");
+    // Find: the texture in the file list.
+    click(&mut h, Role::Button, "Find", Modifiers::NONE);
+    settle(&mut h);
+    assert_eq!(shown(h.state()), ["material/body_skin.tex"], "query {:?}", h.state().query);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    settle(&mut h);
+    assert_eq!(read(h.state()).shader, "CM3D2/Toony_Lighted");
+}
+
+#[test]
+fn editing_a_file_as_a_tree() {
+    let dir = std::env::temp_dir().join(format!("arcsplorer-ui-{}-pmat", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _t = Temp(dir.clone());
+    let mut b = vec![];
+    arcsplorer::menu::put(&mut b, "CM3D2_PMATERIAL");
+    b.extend(1000i32.to_le_bytes());
+    b.extend(77i32.to_le_bytes());
+    arcsplorer::menu::put(&mut b, "dress");
+    b.extend(3000f32.to_le_bytes());
+    arcsplorer::menu::put(&mut b, "CM3D2/Toony");
+    let mut a = Archive::new_empty(1, "pmat.arc");
+    a.put_file(0, "dress.pmat", encode_block(&b, false).unwrap().into()).unwrap();
+    let p = dir.join("pmat.arc");
+    a.save(&p, false, &AtomicBool::new(false), &AtomicU64::new(0)).unwrap();
+
+    let mut h = start(vec![p]);
+    until(&mut h, "rows", |a| a.rows.len() == 1);
+    row(&mut h, "dress.pmat", Modifiers::NONE);
+    until(&mut h, "editor", |a| a.preview.doc.is_some());
+    // The signature is shown but can't be typed into.
+    assert!(h.get_all_by_role(Role::TextInput).all(|n| n.value().as_deref() != Some("CM3D2_PMATERIAL")));
+    let field = h.get_all_by_role(Role::TextInput).find(|n| n.value().as_deref() == Some("dress"));
+    field.unwrap().click();
+    h.run_steps(2);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(eframe::egui::Event::Text("skirt".into()));
+    h.run_steps(2);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    settle(&mut h);
+    let arc = &h.state().open[0].arc;
+    let now = arc.read_file(arc.child_file(0, "dress.pmat").unwrap(), u64::MAX).unwrap().1;
+    let mut want = vec![];
+    arcsplorer::menu::put(&mut want, "CM3D2_PMATERIAL");
+    want.extend(1000i32.to_le_bytes());
+    want.extend(77i32.to_le_bytes());
+    arcsplorer::menu::put(&mut want, "skirt");
+    want.extend(3000f32.to_le_bytes());
+    arcsplorer::menu::put(&mut want, "CM3D2/Toony");
+    assert_eq!(now, want);
+}
+
+#[test]
+fn right_click_turns_a_chip_off() {
+    let (_t, p) = sample("chipoff");
+    let mut h = start(vec![p]);
+    until(&mut h, "rows", |a| a.rows.len() == 6);
+    let i = super::CHIPS.iter().position(|c| *c == "tex").unwrap();
+    click(&mut h, Role::Button, ".tex", Modifiers::NONE);
+    settle(&mut h);
+    assert_eq!(h.state().chips[i], 1);
+    assert_eq!(h.state().rows.len(), 3);
+    // Right-click: straight back to off, without going through the second step.
+    h.get_by_role_and_label(Role::Button, ".tex").click_secondary();
+    h.run_steps(2);
+    settle(&mut h);
+    assert_eq!(h.state().chips[i], 0);
+    assert_eq!(h.state().rows.len(), 6);
+    // Right-click on a chip that is off does nothing.
+    h.get_by_role_and_label(Role::Button, ".tex").click_secondary();
+    h.run_steps(2);
+    assert_eq!(h.state().chips[i], 0);
+    assert_eq!(h.state().settings.volume, 0.5, "half loud at first");
+}

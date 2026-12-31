@@ -105,7 +105,7 @@ impl MenuEdit {
                             for (n, arg) in self.menu.commands[i].iter_mut().enumerate() {
                                 let long = arg.chars().count() as f32 * 7.6 + 16.0;
                                 let width = if n == 0 { 104.0 } else { long.clamp(60.0, 320.0) };
-                                let color = if n == 0 { theme::ACCENT } else { theme::TEXT };
+                                let color = if n == 0 { theme::accent() } else { theme::TEXT };
                                 let edit = TextEdit::singleline(arg).font(theme::font(SMALL)).text_color(color);
                                 let r = ui.add_sized([width, 23.0], edit.align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(5, 2)));
                                 typing |= r.has_focus();

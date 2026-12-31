@@ -39,6 +39,8 @@ fn main() -> eframe::Result {
         .with_inner_size([1280.0, 760.0])
         .with_min_inner_size([760.0, 420.0])
         .with_drag_and_drop(true)
+        // The program draws its own title bar, with the menus and the wave in it.
+        .with_decorations(false)
         .with_icon(std::sync::Arc::new(icon()));
     if start.screenshot.is_some() {
         // A check must not get in the way of what the person is doing.
