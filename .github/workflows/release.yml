@@ -23,7 +23,7 @@ jobs:
         # step scripts are allowed for this one call, the machine's policy stays as it is.
         shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag matches Cargo.toml
         run: |
@@ -57,7 +57,7 @@ jobs:
           "ASSET=$name" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Publish the release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: Arcsplorer ${{ github.ref_name }}
           body_path: notes.md
