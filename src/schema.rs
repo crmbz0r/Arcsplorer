@@ -136,7 +136,8 @@ trait Walk {
     /// A curve: keyframes of time, value and the two tangents.
     fn curve(&mut self, label: &str) -> Option<()> {
         self.list(label, "key", |w| {
-            for n in ["time", "value", "in tangent", "out tangent"] {
+            // The tangents: "in" and "out".
+            for n in ["time", "value", "in", "out"] {
                 w.f32(n)?;
             }
             Some(())

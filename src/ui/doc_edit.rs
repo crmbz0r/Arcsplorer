@@ -78,8 +78,8 @@ fn items(ui: &mut Ui, list: &mut [Item], depth: usize, st: &mut State) {
                         label(ui, l);
                         for it in inner.iter_mut() {
                             if let Item::Field { label: name, val, fixed } = it {
-                                value(ui, val, *fixed, st);
                                 ui.label(RichText::new(name.as_str()).size(11.0).color(theme::DIM));
+                                value(ui, val, *fixed, st);
                             }
                         }
                     });

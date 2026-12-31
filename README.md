@@ -3,6 +3,10 @@
 A fast browser and editor for the `.arc` archives of KISS games (CM3D2, COM3D2,
 COM3D2.5). One Windows program, written in Rust with egui.
 
+<p align="center">
+  <img src="docs/screenshots/search.png" alt="Arcsplorer: searching inside scripts, the place found marked in the preview" width="860">
+</p>
+
 - Opens single archives or scans whole game folders. Only the tables at the end of
   each archive are read; nothing is unpacked to disk.
 - Searches all files of all open archives while you type.
@@ -29,6 +33,34 @@ COM3D2.5). One Windows program, written in Rust with egui.
   accent colour is chosen too (blue at first, like the icon).
 - Looks for a new version on GitHub at the start (can be turned off) and updates itself in
   place with "Update now".
+
+## Download
+
+Get `arcsplorer.exe` from the [**Releases**](https://github.com/crmbz0r/Arcsplorer/releases)
+page and run it from any folder; there is no installer. It needs Windows 10 or 11 (64-bit).
+Later versions can be installed from within the program (Options, Updates).
+
+> The exe is not code-signed, so Windows SmartScreen may warn the first time ("More info",
+> then "Run anyway"). You can also build it yourself, see below.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/text-editor.png" alt="Text editor"><br><sub>Editing a script right in the preview, in its own encoding</sub></td>
+    <td><img src="docs/screenshots/material.png" alt="Material editor"><br><sub>A .mate material: shader, textures, colours and numbers</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/physics.png" alt="Physics file as a tree"><br><sub>Hair physics (.phy) as a tree of named values</sub></td>
+    <td><img src="docs/screenshots/help.png" alt="Help window"><br><sub>Built-in Help (F1) with a page for every tab</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/options.png" alt="Options"><br><sub>Options: accent colour, RGB wave, saving, updates</sub></td>
+    <td></td>
+  </tr>
+</table>
+
+The archive and files in the screenshots are made up.
 
 ## Build and run
 
